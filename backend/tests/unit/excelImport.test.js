@@ -1,7 +1,7 @@
 'use strict';
 
 const ExcelJS = require('exceljs');
-const { parseExcelBuffer, detectColumns } = require('../../src/services/excelImport');
+const { parseExcelStream, detectColumns } = require('../../src/services/excelImport');
 const { ValidationError } = require('../../src/utils/errors');
 
 /**
@@ -23,7 +23,7 @@ describe('excelImport.detectColumns', () => {
     expect(mapping.reference_number).toBe(0);
     expect(mapping.candidate_name).toBe(1);
     expect(mapping.candidate_email).toBe(2);
-    expect(mapping.zip_path).toBe(3);
+    expect(mapping.zip_link).toBe(3);
   });
 
   test('should detect columns with alternative aliases', () => {
@@ -31,7 +31,7 @@ describe('excelImport.detectColumns', () => {
     expect(mapping.reference_number).toBe(0);
     expect(mapping.candidate_name).toBe(1);
     expect(mapping.candidate_email).toBe(2);
-    expect(mapping.zip_path).toBe(3);
+    expect(mapping.zip_link).toBe(3);
   });
 
   test('should throw if reference_number column is missing', () => {
@@ -52,7 +52,7 @@ describe('excelImport.detectColumns', () => {
   });
 });
 
-describe('excelImport.parseExcelBuffer', () => {
+describe('excelImport.parseExcelStream', () => {
   test('should parse a valid Excel file', async () => {
     const buffer = await createExcelBuffer(
       ['Reference Number', 'Candidate Name', 'Email'],
@@ -62,7 +62,7 @@ describe('excelImport.parseExcelBuffer', () => {
       ]
     );
 
-    const result = await parseExcelBuffer(buffer, '1900');
+    const result = await parseExcelStream(buffer, '1900');
 
     expect(result.totalRows).toBe(2);
     expect(result.rows).toHaveLength(2);
@@ -82,7 +82,7 @@ describe('excelImport.parseExcelBuffer', () => {
       ]
     );
 
-    const result = await parseExcelBuffer(buffer, '1900');
+    const result = await parseExcelStream(buffer, '1900');
 
     expect(result.rows).toHaveLength(2);
     expect(result.failedRows).toHaveLength(1);
@@ -98,7 +98,7 @@ describe('excelImport.parseExcelBuffer', () => {
       ]
     );
 
-    const result = await parseExcelBuffer(buffer, '1900');
+    const result = await parseExcelStream(buffer, '1900');
 
     expect(result.rows).toHaveLength(1);
     expect(result.failedRows).toHaveLength(1);
@@ -114,7 +114,7 @@ describe('excelImport.parseExcelBuffer', () => {
       ]
     );
 
-    const result = await parseExcelBuffer(buffer, '1900');
+    const result = await parseExcelStream(buffer, '1900');
 
     expect(result.rows).toHaveLength(1);
     expect(result.failedRows).toHaveLength(1);
@@ -124,7 +124,7 @@ describe('excelImport.parseExcelBuffer', () => {
   test('should throw if Excel has no data rows', async () => {
     const buffer = await createExcelBuffer(['Reference Number'], []);
 
-    const result = await parseExcelBuffer(buffer, '1900');
+    const result = await parseExcelStream(buffer, '1900');
 
     expect(result.totalRows).toBe(0);
     expect(result.rows).toHaveLength(0);
@@ -135,6 +135,6 @@ describe('excelImport.parseExcelBuffer', () => {
     workbook.addWorksheet('Sheet1');
     const buffer = await workbook.xlsx.writeBuffer();
 
-    await expect(parseExcelBuffer(buffer, '1900')).rejects.toThrow();
+    await expect(parseExcelStream(buffer, '1900')).rejects.toThrow();
   });
 });

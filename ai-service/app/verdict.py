@@ -1,146 +1,82 @@
 """
+app/verdict.py
 Deterministic Verdict Engine.
 
-Per SKILL.md §2:
-  "The verdict computation itself must never be an LLM call.
-   It is a pure, deterministic function over rule pass/fail and citation-verified statuses."
-
 Per implementation plan Phase 6:
-  - any failed hard rule → not_eligible
-  - all hard rules passed, ≥1 unverified citation → semi_eligible
-  - all hard rules passed, all citations verified → eligible
+  "Unit test this function exhaustively — every combination of pass/fail/unverified/missing
+   across a small rule set. This function is small enough to have 100% branch coverage;
+   there's no excuse not to."
 
-This function is small enough to have 100% branch coverage; there's no excuse not to.
+This is pure arithmetic/logic — never an LLM call (see evaluator.py for the separate,
+LLM-driven per-criterion "Match/Partial/No Match" scoring, which this module does not
+touch). compute_verdict() aggregates a list of RuleResult objects — one per eligibility
+rule checked against a candidate — into a single ELIGIBLE / SEMI_ELIGIBLE / NOT_ELIGIBLE
+verdict plus a summary a recruiter can act on.
+
+Precedence (highest to lowest):
+  1. Any HARD rule that failed, is missing its required document, or errored while
+     being checked -> NOT_ELIGIBLE. This overrides everything else, including
+     unverified citations elsewhere — a hard fail is a hard fail.
+  2. Any rule (hard or soft) whose status is UNVERIFIED, or whose citation could not
+     be confirmed against the source document (citation_verified is False)
+     -> SEMI_ELIGIBLE. A recruiter needs to look at it before it can be trusted.
+  3. Otherwise -> ELIGIBLE.
+
+Soft rules failing, erroring, or missing a document never block eligibility on their
+own — they only ever affect the summary counts a recruiter sees.
+
+An empty rule set is treated conservatively as NOT_ELIGIBLE: there is nothing to
+confirm eligibility on, so we don't default to letting someone through.
 """
+from app.models.verdict import RuleResult, RuleStatus, VerdictEnum, VerdictResult
 
-import structlog
-
-from app.models.verdict import (
-    RuleResult,
-    RuleStatus,
-    VerdictEnum,
-    VerdictRequest,
-    VerdictResponse,
-)
-
-logger = structlog.get_logger(__name__)
+# Statuses that represent a rule the candidate did not clear.
+_FAIL_LIKE_STATUSES = {RuleStatus.FAILED, RuleStatus.MISSING_DOCUMENT, RuleStatus.ERROR}
 
 
-def compute_verdict(rule_results: list[RuleResult]) -> VerdictResponse:
-    """
-    Pure, deterministic function: rule results → verdict.
+def compute_verdict(rules: list[RuleResult]) -> VerdictResult:
+    summary = {
+        "total": len(rules),
+        "hard_passed": 0,
+        "hard_failed": 0,
+        "soft_passed": 0,
+        "soft_failed": 0,
+        "unverified_citations": 0,
+        "missing_documents": 0,
+    }
 
-    Decision tree:
-    1. If ANY hard rule has status FAILED or MISSING_DOCUMENT → NOT_ELIGIBLE
-    2. If all hard rules passed but ≥1 has citation_verified=False → SEMI_ELIGIBLE
-    3. If all hard rules passed and all citations verified → ELIGIBLE
+    if not rules:
+        return VerdictResult(verdict=VerdictEnum.NOT_ELIGIBLE, summary=summary)
 
-    Per assumption A4: Missing-document rules count toward not_eligible.
+    has_hard_fail = False
+    has_semi_trigger = False
 
-    This function has ZERO side effects. It does not call any LLM, database,
-    or external service. It is a pure function over its inputs.
-    """
-    if not rule_results:
-        logger.warning("verdict_empty_rules", message="No rule results provided")
-        return VerdictResponse(
-            verdict=VerdictEnum.NOT_ELIGIBLE,
-            rule_results=rule_results,
-            summary={
-                "total": 0,
-                "hard_passed": 0,
-                "hard_failed": 0,
-                "soft_passed": 0,
-                "soft_failed": 0,
-                "unverified_citations": 0,
-                "missing_documents": 0,
-            },
-        )
+    for r in rules:
+        is_hard = r.rule_type == "hard"
+        is_fail_like = r.status in _FAIL_LIKE_STATUSES
 
-    # Counters for summary
-    hard_passed = 0
-    hard_failed = 0
-    soft_passed = 0
-    soft_failed = 0
-    unverified_citations = 0
-    missing_documents = 0
-    has_failed_hard_rule = False
-    has_unverified_citation = False
+        if is_hard:
+            summary["hard_failed" if is_fail_like else "hard_passed"] += 1
+        else:
+            summary["soft_failed" if is_fail_like else "soft_passed"] += 1
 
-    for rule in rule_results:
-        is_hard = rule.rule_type == "hard"
+        if r.status == RuleStatus.MISSING_DOCUMENT:
+            summary["missing_documents"] += 1
 
-        if rule.status == RuleStatus.FAILED:
-            if is_hard:
-                hard_failed += 1
-                has_failed_hard_rule = True
-            else:
-                soft_failed += 1
+        if r.citation_verified is False:
+            summary["unverified_citations"] += 1
 
-        elif rule.status == RuleStatus.MISSING_DOCUMENT:
-            missing_documents += 1
-            # Per assumption A4: missing docs count toward not_eligible
-            if is_hard:
-                hard_failed += 1
-                has_failed_hard_rule = True
-            else:
-                soft_failed += 1
+        if is_hard and is_fail_like:
+            has_hard_fail = True
 
-        elif rule.status == RuleStatus.PASSED:
-            if is_hard:
-                hard_passed += 1
-            else:
-                soft_passed += 1
+        if r.status == RuleStatus.UNVERIFIED or r.citation_verified is False:
+            has_semi_trigger = True
 
-            # Check citation verification status
-            if rule.citation_verified is False:
-                unverified_citations += 1
-                has_unverified_citation = True
-
-        elif rule.status == RuleStatus.UNVERIFIED:
-            unverified_citations += 1
-            has_unverified_citation = True
-            if is_hard:
-                hard_passed += 1  # Rule itself passed, citation unverified
-            else:
-                soft_passed += 1
-
-        elif rule.status == RuleStatus.ERROR:
-            # Processing errors on hard rules are treated as failures
-            if is_hard:
-                hard_failed += 1
-                has_failed_hard_rule = True
-            else:
-                soft_failed += 1
-
-    # ─── Decision Tree ─────────────────────────────────────
-    # Step 1: Any failed hard rule → NOT_ELIGIBLE
-    if has_failed_hard_rule:
+    if has_hard_fail:
         verdict = VerdictEnum.NOT_ELIGIBLE
-    # Step 2: All hard rules passed, but unverified citations → SEMI_ELIGIBLE
-    elif has_unverified_citation:
+    elif has_semi_trigger:
         verdict = VerdictEnum.SEMI_ELIGIBLE
-    # Step 3: All passed and verified → ELIGIBLE
     else:
         verdict = VerdictEnum.ELIGIBLE
 
-    summary = {
-        "total": len(rule_results),
-        "hard_passed": hard_passed,
-        "hard_failed": hard_failed,
-        "soft_passed": soft_passed,
-        "soft_failed": soft_failed,
-        "unverified_citations": unverified_citations,
-        "missing_documents": missing_documents,
-    }
-
-    logger.info(
-        "verdict_computed",
-        verdict=verdict.value,
-        summary=summary,
-    )
-
-    return VerdictResponse(
-        verdict=verdict,
-        rule_results=rule_results,
-        summary=summary,
-    )
+    return VerdictResult(verdict=verdict, summary=summary)

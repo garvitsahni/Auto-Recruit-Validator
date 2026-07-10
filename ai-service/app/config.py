@@ -1,49 +1,34 @@
 """
-AI Recruitment Platform — AI Service Configuration.
-
-Uses Pydantic Settings for environment variable validation.
+app/config.py
+Reads settings from environment / .env file. Matches the keys already in your .env:
+ENVIRONMENT, LOG_LEVEL, HOST, PORT, LLM_PROVIDER, GOOGLE_API_KEY, BACKEND_URL,
+AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_BUCKET_NAME.
 """
-
-from pydantic_settings import BaseSettings
-from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables."""
+    environment: str = "development"
+    log_level: str = "info"
+    host: str = "0.0.0.0"
+    port: int = 8000
 
-    # General
-    environment: str = Field(default="development", description="Runtime environment")
-    log_level: str = Field(default="info", description="Logging level")
-    host: str = Field(default="0.0.0.0", description="Server bind host")
-    port: int = Field(default=8000, description="Server bind port")
+    llm_provider: str = "google"
+    google_api_key: str = ""
 
-    # LLM Provider
-    llm_provider: str = Field(default="openai", description="LLM provider: openai, anthropic, google")
-    openai_api_key: str = Field(default="", description="OpenAI API key")
-    anthropic_api_key: str = Field(default="", description="Anthropic API key")
-    google_api_key: str = Field(default="", description="Google API key")
+    backend_url: str = "http://localhost:3001"
 
-    # Backend communication
-    backend_url: str = Field(default="http://localhost:3001", description="Backend service URL")
+    aws_region: str = "ap-south-1"
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    s3_bucket_name: str = ""
 
-    # AWS S3
-    aws_region: str = Field(default="ap-south-1", description="AWS region")
-    aws_access_key_id: str = Field(default="", description="AWS access key")
-    aws_secret_access_key: str = Field(default="", description="AWS secret key")
-    s3_bucket_name: str = Field(default="recruitment-platform-documents", description="S3 bucket for documents")
-
-    # Citation Verification
-    # WHY 0.85: See SKILL.md §8 — this is a tuning decision. A threshold of 0.85
-    # balances between catching minor OCR/formatting differences and rejecting
-    # genuinely wrong citations. This is a named constant, not a magic number.
-    fuzzy_match_threshold: float = Field(
-        default=0.85,
-        ge=0.0,
-        le=1.0,
-        description="Fuzzy-match similarity threshold for citation text verification",
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
     )
-
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
 
 settings = Settings()

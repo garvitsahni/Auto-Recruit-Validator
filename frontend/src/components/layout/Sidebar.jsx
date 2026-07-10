@@ -11,7 +11,7 @@ import {
   PlusCircle,
 } from 'lucide-react';
 import ihmclLogo from '../../assets/ihmcl-logo.png';
-import { getRecentActivity } from '../../services/api';
+import { getRecentActivity, getCurrentRole, switchRole } from '../../services/api';
 
 const navItems = [
   {
@@ -120,6 +120,41 @@ export default function Sidebar({ isOpen, onClose }) {
             </div>
           </div>
         </nav>
+
+        {/* Sidebar Footer — User Role Switcher */}
+        <div className="sidebar-footer">
+          <div className="sidebar-user" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)' }}>
+              <div className="sidebar-avatar">
+                {getCurrentRole() === 'RECRUITER' ? 'DR' : 'DM'}
+              </div>
+              <div className="sidebar-user-info">
+                <span className="name">
+                  {getCurrentRole() === 'RECRUITER' ? 'Demo Recruiter' : 'Demo Manager'}
+                </span>
+                <span className="role" style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+                  {getCurrentRole()}
+                </span>
+              </div>
+            </div>
+            
+            <div style={{ width: '100%', marginTop: 'var(--space-xs)' }}>
+              <label htmlFor="role-select" style={{ fontSize: '10px', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+                SIMULATE ROLE:
+              </label>
+              <select
+                id="role-select"
+                className="form-select"
+                value={getCurrentRole()}
+                onChange={(e) => switchRole(e.target.value)}
+                style={{ width: '100%', fontSize: 'var(--font-xs)', padding: '6px 12px' }}
+              >
+                <option value="RECRUITER">Recruiter</option>
+                <option value="HIRING_MANAGER">Hiring Manager</option>
+              </select>
+            </div>
+          </div>
+        </div>
 
       </aside>
     </>

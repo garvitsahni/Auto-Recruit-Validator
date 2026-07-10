@@ -32,3 +32,9 @@ dist-ssr/
 *.sw?
 backend/local-storage/
 backend/prisma/dev.db
+
+# Python virtual environment and cache
+venv/
+ai-service/venv/
+__pycache__/
+*.pyc

@@ -154,11 +154,15 @@ export default function BulkScreening() {
   async function handleProcess() {
     if (!selectedProfileId || !zipFile || !excelFile) return;
     setProcessing(true);
-    setProgress({ current: 0, total: 142 });
+    setProgress({ current: 0, total: 0 });
 
-    await processBulkUpload(selectedProfileId, zipFile, excelFile, (current, total) => {
-      setProgress({ current, total });
-    });
+    try {
+      await processBulkUpload(selectedProfileId, zipFile, excelFile, (current, total) => {
+        setProgress({ current, total });
+      });
+    } catch (err) {
+      console.error('Bulk screening failed:', err);
+    }
 
     setProcessing(false);
     setProcessed(true);
@@ -250,13 +254,13 @@ export default function BulkScreening() {
                   <div className="progress-bar-header">
                     <span className="progress-bar-label">Processing candidates...</span>
                     <span className="progress-bar-value">
-                      {progress.current} of {progress.total}
+                      {progress.total > 0 ? `${progress.current} of ${progress.total}` : 'Preparing...'}
                     </span>
                   </div>
                   <div className="progress-bar-track">
                     <div
                       className="progress-bar-fill"
-                      style={{ width: `${(progress.current / progress.total) * 100}%` }}
+                      style={{ width: progress.total > 0 ? `${(progress.current / progress.total) * 100}%` : '0%' }}
                     />
                   </div>
                 </div>

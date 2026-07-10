@@ -27,4 +27,5 @@ module.exports = {
   setupFilesAfterEnv: [],
   testTimeout: 30000,
   verbose: true,
+  transformIgnorePatterns: ['/node_modules/(?!(p-limit|yocto-queue)/)'],
 };

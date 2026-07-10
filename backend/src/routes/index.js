@@ -6,6 +6,7 @@ const authRouter = require('./auth');
 const jobsRouter = require('./jobs');
 const applicationRouter = require('./applications');
 const documentsRouter = require('./documents');
+const recruitmentRouter = require('./recruitment.routes');   // 👈 NAYI LINE 1
 
 const router = Router();
 
@@ -23,6 +24,9 @@ router.use('/api', applicationRouter);
 
 // Phase 7: Documents
 router.use('/api/documents', documentsRouter);
+
+// Auto Recruit Validator — AI evaluation pipeline
+router.use('/api/recruitment', recruitmentRouter);           // 👈 NAYI LINE 2
 
 // 404 handler for unmatched routes
 router.use('/api/*', (_req, res) => {

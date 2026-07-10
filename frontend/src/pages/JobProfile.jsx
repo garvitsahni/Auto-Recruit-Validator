@@ -10,8 +10,11 @@ import {
   Trash2,
   Star,
   AlertCircle,
+  Sparkles,
+  Loader,
+  CheckCircle,
 } from 'lucide-react';
-import { getJobProfiles } from '../services/api';
+import { getJobProfiles, createJobProfile, updateCriteriaSet, extractCriteriaFromJD } from '../services/api';
 import { educationOptions, conditionOptions } from '../data/mockData';
 
 function SkillTagInput({ skills, onChange }) {
@@ -212,6 +215,9 @@ export default function JobProfile() {
   const [jdFile, setJdFile] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [extractedPreview, setExtractedPreview] = useState(null); // holds { criteria, confidence, warnings }
+  const [extractError, setExtractError] = useState(null);
 
   // Criteria form state
   const [title, setTitle] = useState('');
@@ -242,16 +248,31 @@ export default function JobProfile() {
         setTitle(profile.title);
         setDepartment(profile.department);
         const cs = profile.criteriaSet;
-        setMinExp(String(cs.minExperienceYears));
-        setMaxExp(String(cs.maxExperienceYears));
-        setSkills([...cs.requiredSkills]);
-        if (cs.educationRequirements?.length) {
-          setEduDegree(cs.educationRequirements[0].degree);
-          setEduField(cs.educationRequirements[0].field);
-          setEduMandatory(cs.educationRequirements[0].mandatory);
+        if (cs) {
+          setMinExp(cs.minExperienceYears !== undefined ? String(cs.minExperienceYears) : '');
+          setMaxExp(cs.maxExperienceYears !== undefined ? String(cs.maxExperienceYears) : '');
+          setSkills(cs.requiredSkills ? [...cs.requiredSkills] : []);
+          if (cs.educationRequirements?.length) {
+            setEduDegree(cs.educationRequirements[0].degree);
+            setEduField(cs.educationRequirements[0].field);
+            setEduMandatory(cs.educationRequirements[0].mandatory);
+          } else {
+            setEduDegree('');
+            setEduField('');
+            setEduMandatory(true);
+          }
+          setLocation(cs.locationRequirements || '');
+          setCustomRules(cs.customFields ? [...cs.customFields] : []);
+        } else {
+          setMinExp('');
+          setMaxExp('');
+          setSkills([]);
+          setEduDegree('');
+          setEduField('');
+          setEduMandatory(true);
+          setLocation('');
+          setCustomRules([]);
         }
-        setLocation(cs.locationRequirements || '');
-        setCustomRules(cs.customFields ? [...cs.customFields] : []);
       }
     } else if (selectedId === 'new') {
       resetForm();
@@ -270,6 +291,8 @@ export default function JobProfile() {
     setLocation('');
     setCustomRules([]);
     setJdFile(null);
+    setExtractedPreview(null);
+    setExtractError(null);
   }
 
   function handleNewProfile() {
@@ -277,9 +300,72 @@ export default function JobProfile() {
     setSelectedId('new');
   }
 
-  function handleSave() {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+  // ── JD Extraction ──────────────────────────────────────────────────────────
+  async function handleExtractFromJD() {
+    if (!jdFile) return;
+    setExtracting(true);
+    setExtractError(null);
+    setExtractedPreview(null);
+    try {
+      const result = await extractCriteriaFromJD(jdFile, selectedId && selectedId !== 'new' ? selectedId : 'draft');
+      setExtractedPreview(result);
+    } catch (err) {
+      setExtractError(err.message || 'Extraction failed');
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  function applyExtractedCriteria() {
+    if (!extractedPreview?.criteria) return;
+    const c = extractedPreview.criteria;
+    if (c.title && !title) setTitle(c.title);
+    if (c.department && !department) setDepartment(c.department);
+    if (c.minExp) setMinExp(String(c.minExp));
+    if (c.maxExp) setMaxExp(String(c.maxExp));
+    if (c.skills?.length) setSkills(c.skills);
+    if (c.educationReqs?.length) {
+      setEduDegree(c.educationReqs[0].degree || '');
+      setEduField(c.educationReqs[0].field || '');
+      setEduMandatory(c.educationReqs[0].mandatory ?? true);
+    }
+    if (c.location) setLocation(c.location);
+    if (c.customRules?.length) setCustomRules(c.customRules);
+    setExtractedPreview(null); // dismiss preview after applying
+  }
+  // ────────────────────────────────────────────────────────────────────────────
+
+  async function handleSave() {
+    try {
+      const criteriaSet = {
+        minExperienceYears: parseInt(minExp, 10) || 0,
+        maxExperienceYears: parseInt(maxExp, 10) || 0,
+        requiredSkills: skills,
+        educationRequirements: eduDegree || eduField ? [{ degree: eduDegree, field: eduField, mandatory: eduMandatory }] : [],
+        locationRequirements: location,
+        customFields: customRules
+      };
+
+      if (selectedId === 'new') {
+        const newProfile = await createJobProfile({ title, department });
+        await updateCriteriaSet(newProfile.id, criteriaSet);
+      } else {
+        await updateCriteriaSet(selectedId, criteriaSet);
+      }
+
+      const data = await getJobProfiles();
+      setProfiles(data);
+      if (selectedId === 'new') {
+        const latest = data[0]; // Already ordered desc by createdAt in backend
+        if (latest) setSelectedId(latest.id);
+      }
+
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch (err) {
+      console.error('Error saving criteria:', err);
+      alert(err.message || 'Failed to save criteria');
+    }
   }
 
   const mandatorySkillCount = skills.filter((s) => s.mandatory).length;
@@ -388,6 +474,72 @@ export default function JobProfile() {
                   </div>
                 )}
               </div>
+
+              {/* Extract button & feedback — outside dropzone, inside card */}
+              {jdFile && (
+                <div style={{ padding: '0 var(--space-lg) var(--space-lg)' }}>
+                    <button
+                      className="btn btn-primary"
+                      style={{ width: '100%', gap: '8px' }}
+                      onClick={handleExtractFromJD}
+                      disabled={extracting}
+                    >
+                      {extracting ? (
+                        <><Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> Extracting with AI...</>
+                      ) : (
+                        <><Sparkles size={15} /> Extract Criteria from JD</>
+                      )}
+                    </button>
+
+                    {extractError && (
+                      <div style={{ marginTop: 'var(--space-sm)', padding: 'var(--space-sm)', background: 'var(--status-reject-bg, #fee2e2)', borderRadius: '6px', fontSize: 'var(--font-xs)', color: 'var(--status-reject, #dc2626)' }}>
+                        <AlertCircle size={12} style={{ display: 'inline', marginRight: '4px' }} />
+                        {extractError}
+                      </div>
+                    )}
+
+                    {extractedPreview && (
+                      <div style={{ marginTop: 'var(--space-sm)', padding: 'var(--space-md)', background: 'var(--color-success-bg, #f0fdf4)', border: '1px solid var(--color-success-border, #bbf7d0)', borderRadius: '8px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, fontSize: 'var(--font-sm)', color: 'var(--color-success, #16a34a)', marginBottom: 'var(--space-sm)' }}>
+                          <CheckCircle size={14} />
+                          AI extracted {extractedPreview.rawRules?.length || 0} rules
+                          <span style={{ marginLeft: 'auto', fontSize: 'var(--font-xs)', fontWeight: 400, color: 'var(--text-muted)' }}>
+                            Confidence: {Math.round((extractedPreview.confidence || 0) * 100)}%
+                          </span>
+                        </div>
+                        {extractedPreview.criteria?.skills?.length > 0 && (
+                          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                            <strong>Skills:</strong> {extractedPreview.criteria.skills.map(s => s.name).join(', ')}
+                          </div>
+                        )}
+                        {(extractedPreview.criteria?.minExp > 0 || extractedPreview.criteria?.maxExp > 0) && (
+                          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                            <strong>Experience:</strong> {extractedPreview.criteria.minExp}–{extractedPreview.criteria.maxExp} years
+                          </div>
+                        )}
+                        {extractedPreview.criteria?.educationReqs?.length > 0 && (
+                          <div style={{ fontSize: 'var(--font-xs)', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                            <strong>Degree:</strong> {extractedPreview.criteria.educationReqs.map(e => `${e.degree} ${e.field}`).join(', ')}
+                          </div>
+                        )}
+                        {extractedPreview.warnings?.length > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: 'var(--font-xs)', color: 'var(--status-review)', marginTop: '4px' }}>
+                            <AlertCircle size={11} />
+                            {extractedPreview.warnings[0]}
+                          </div>
+                        )}
+                        <button
+                          className="btn btn-primary btn-sm"
+                          style={{ marginTop: 'var(--space-sm)', width: '100%' }}
+                          onClick={applyExtractedCriteria}
+                        >
+                          <CheckCircle size={13} /> Apply to Form
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
             </div>
 
             {/* Info Card */}

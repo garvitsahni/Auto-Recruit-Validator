@@ -3,7 +3,7 @@
 const argon2 = require('argon2');
 const { prisma } = require('../lib/prisma');
 const { generateAccessToken, generateRefreshToken, verifyRefreshToken } = require('../middleware/auth');
-const { AuthenticationError, ConflictError, ValidationError } = require('../utils/errors');
+const { AuthenticationError, ConflictError } = require('../utils/errors');
 const { logger } = require('../utils/logger');
 const { logAuditEvent } = require('../middleware/auditLogger');
 const { AUTH } = require('../config/constants');
@@ -209,6 +209,11 @@ async function refresh(req, res, next) {
     });
 
     if (!storedToken || storedToken.isRevoked) {
+      throw new AuthenticationError('Invalid refresh token');
+    }
+
+    // Cross-check decoded sub (user id) against the stored token for defense in depth
+    if (decoded.sub !== storedToken.user.id) {
       throw new AuthenticationError('Invalid refresh token');
     }
 

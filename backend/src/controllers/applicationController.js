@@ -7,7 +7,26 @@ const { logAuditEvent } = require('../middleware/auditLogger');
 const { parseExcelStream } = require('../services/excelImport');
 const storage = require('../services/storage');
 const { extractFromFilename, parse: parseReferenceNumber, validateConsistency } = require('../services/referenceNumber');
-const pLimit = require('p-limit');
+/**
+ * Simple inline concurrency limiter — replaces p-limit which is ESM-only and
+ * can't be require()-d under Jest's CJS runtime.
+ */
+function concurrencyLimit(maxConcurrency) {
+  const queue = [];
+  let active = 0;
+  function next() {
+    if (queue.length === 0 || active >= maxConcurrency) {return;}
+    active++;
+    const { fn, resolve, reject } = queue.shift();
+    Promise.resolve(fn()).then((v) => { active--; resolve(v); next(); }, (e) => { active--; reject(e); next(); });
+  }
+  return function limit(fn) {
+    return new Promise((resolve, reject) => {
+      queue.push({ fn, resolve, reject });
+      next();
+    });
+  };
+}
 const axios = require('axios');
 
 function detectDocumentType(fileName, mimeType) {
@@ -144,7 +163,7 @@ async function importFromExcel(req, res, next) {
     const excelKey = storage.generateKey('application', job.postingCode, `imports/${fileName}`);
     await storage.upload(excelKey, buffer, req.file.mimetype);
 
-    const limit = pLimit(4);
+    const limit = concurrencyLimit(4);
     const batchId = importBatch.id;
 
     const rowTasks = rows.map((row) =>

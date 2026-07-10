@@ -27,7 +27,7 @@ async function startServer() {
           env: config.NODE_ENV,
           pid: process.pid,
         },
-        `🚀 Backend server running on port ${PORT}`
+        ` Backend server running on port ${PORT}`
       );
     });
 

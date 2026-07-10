@@ -1,35 +1,24 @@
 """
-Pydantic models for the verdict engine.
+app/models/verdict.py
+Data shapes for the Deterministic Verdict Engine (see app/verdict.py).
 
-Per SKILL.md §2: verdict is one of exactly three values.
-Per SKILL.md §6: ai_match_results.rule_results is a JSONB array.
+Per PRD: a candidate's eligibility verdict is computed from a checklist of hard/soft
+rules, each with a pass/fail/unverified/missing/error status and — where a citation
+back to the source document was required — whether that citation was independently
+verified. This module only defines the shapes; the aggregation logic lives in
+app/verdict.py so it can be unit tested in isolation (Phase 6 of the implementation
+plan).
+
+Verdict string values are kept in sync with the Node backend's VERDICT constant
+(backend/src/config/constants.js) so both sides speak the same vocabulary.
 """
-
 from enum import Enum
-from typing import Optional
-from pydantic import BaseModel, Field
 
-
-class VerdictEnum(str, Enum):
-    """
-    The three possible verdicts for a candidate.
-
-    Per SKILL.md §2:
-    - eligible: every hard rule passed, every citation verified
-    - semi_eligible: every hard rule passed, but ≥1 citation is unverified
-    - not_eligible: at least one hard rule failed
-
-    There is NO weighted score, ranking, or percentage.
-    """
-
-    ELIGIBLE = "eligible"
-    SEMI_ELIGIBLE = "semi_eligible"
-    NOT_ELIGIBLE = "not_eligible"
+from pydantic import BaseModel
 
 
 class RuleStatus(str, Enum):
-    """Status of a single rule check."""
-
+    """Outcome of checking a single rule against a candidate's application."""
     PASSED = "passed"
     FAILED = "failed"
     UNVERIFIED = "unverified"
@@ -37,39 +26,22 @@ class RuleStatus(str, Enum):
     ERROR = "error"
 
 
+class VerdictEnum(str, Enum):
+    """Overall eligibility verdict for a candidate. Mirrors VERDICT in constants.js."""
+    ELIGIBLE = "eligible"
+    SEMI_ELIGIBLE = "semi_eligible"
+    NOT_ELIGIBLE = "not_eligible"
+
+
 class RuleResult(BaseModel):
-    """
-    Result of checking a single eligibility rule.
-
-    Per SKILL.md §6: { rule, value_found, status, document_id, page, quoted_text, citation_verified }
-    """
-
-    rule: str = Field(description="The rule being checked")
-    rule_type: str = Field(description="'hard' or 'soft' classification")
-    value_found: Optional[str] = Field(default=None, description="The value found in the candidate's data")
-    status: RuleStatus = Field(description="Pass/fail/unverified status")
-    document_id: Optional[str] = Field(default=None, description="ID of the evidence document")
-    page: Optional[int] = Field(default=None, description="Page number in the evidence document")
-    quoted_text: Optional[str] = Field(default=None, description="The quoted text from the document")
-    citation_verified: Optional[bool] = Field(
-        default=None,
-        description="Whether the citation passed the three-stage verification",
-    )
-    verification_details: Optional[dict] = Field(
-        default=None,
-        description="Details of the citation verification stages",
-    )
+    """The result of checking one eligibility rule (hard or soft) for a candidate."""
+    rule: str
+    rule_type: str  # "hard" or "soft"
+    status: RuleStatus
+    citation_verified: bool | None = None
 
 
-class VerdictRequest(BaseModel):
-    """Request to compute a verdict from rule results."""
-
-    rule_results: list[RuleResult] = Field(description="Array of rule check results")
-
-
-class VerdictResponse(BaseModel):
-    """Response containing the computed verdict."""
-
-    verdict: VerdictEnum = Field(description="The computed verdict")
-    rule_results: list[RuleResult] = Field(description="The rule results used to compute the verdict")
-    summary: dict = Field(description="Summary counts of passed/failed/unverified rules")
+class VerdictResult(BaseModel):
+    """Aggregate output of compute_verdict()."""
+    verdict: VerdictEnum
+    summary: dict[str, int]
